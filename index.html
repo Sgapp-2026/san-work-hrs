@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+⁷<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -1671,7 +1671,8 @@
       }
     }
 
-    boot();
-  </script>
-</body>
-</html>
+        async function boot() {
+      loadLocalState();
+      syncStatus = 'live';
+      render();
+    }
