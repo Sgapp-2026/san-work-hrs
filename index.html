@@ -523,101 +523,82 @@
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     }
 
-    async function saveTimesheetDay(empId, dateISO, entryData) {
-      if (!currentUser) return;
-      syncStatus = 'saving';
-      updateSyncIndicators();
+        const STORAGE_KEY = 'san_workhrs_payroll_v1';
+
+    function persistLocalState() {
       try {
-        const ref = doc(db, 'artifacts', appId, 'public', 'data', 'timesheets', empId);
-        const currentSheet = { ...(state.timesheets[empId] || {}) };
-        if (entryData === null) {
-          delete currentSheet[dateISO];
-        } else {
-          currentSheet[dateISO] = entryData;
-        }
-        state.timesheets[empId] = currentSheet;
-        await setDoc(ref, { entries: currentSheet }, { merge: true });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         syncStatus = 'live';
         lastSaveText = `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
         updateSyncIndicators();
       } catch (err) {
-        console.error('Save timesheet error:', err);
+        console.error('Local save error:', err);
         syncStatus = 'error';
         updateSyncIndicators();
-        showToast('Failed to save shift to cloud.', 'error');
+        showToast('Browser storage is full or blocked.', 'error');
       }
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state = {
+            companyName: parsed.companyName || 'SAN WorkHrs & Payroll',
+            adminPin: parsed.adminPin || '0000',
+            employees: Array.isArray(parsed.employees) ? parsed.employees : [],
+            timesheets: parsed.timesheets || {},
+            payments: parsed.payments || {}
+          };
+        }
+      } catch (err) {
+        console.error('Local load error:', err);
+      }
+    }
+
+    async function saveTimesheetDay(empId, dateISO, entryData) {
+      const currentSheet = { ...(state.timesheets[empId] || {}) };
+      if (entryData === null) {
+        delete currentSheet[dateISO];
+      } else {
+        currentSheet[dateISO] = entryData;
+      }
+      state.timesheets[empId] = currentSheet;
+      persistLocalState();
     }
 
     async function savePaymentRecord(periodKey, empId, rec) {
-      if (!currentUser) return;
-      syncStatus = 'saving';
-      updateSyncIndicators();
-      try {
-        if (!state.payments[periodKey]) state.payments[periodKey] = {};
-        state.payments[periodKey][empId] = rec;
-        const ref = doc(db, 'artifacts', appId, 'public', 'data', 'payments', periodKey);
-        await setDoc(ref, { records: state.payments[periodKey] }, { merge: true });
-        syncStatus = 'live';
-        updateSyncIndicators();
-      } catch (err) {
-        console.error('Save payment error:', err);
-        syncStatus = 'error';
-        updateSyncIndicators();
-        showToast('Failed to update payment status.', 'error');
-      }
+      if (!state.payments[periodKey]) state.payments[periodKey] = {};
+      state.payments[periodKey][empId] = rec;
+      persistLocalState();
     }
 
     async function saveEmployee(emp) {
-      if (!currentUser) return;
-      syncStatus = 'saving';
-      updateSyncIndicators();
-      try {
-        const ref = doc(db, 'artifacts', appId, 'public', 'data', 'employees', emp.id);
-        await setDoc(ref, emp);
-        syncStatus = 'live';
-        updateSyncIndicators();
-      } catch (err) {
-        console.error('Save employee error:', err);
-        syncStatus = 'error';
-        updateSyncIndicators();
-        showToast('Failed to save employee.', 'error');
+      const idx = state.employees.findIndex(e => e.id === emp.id);
+      if (idx >= 0) {
+        state.employees[idx] = emp;
+      } else {
+        state.employees.push(emp);
       }
+      state.employees.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+      persistLocalState();
+      render();
     }
 
     async function removeEmployee(empId) {
-      if (!currentUser) return;
-      syncStatus = 'saving';
-      updateSyncIndicators();
-      try {
-        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'employees', empId));
-        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'timesheets', empId));
-        syncStatus = 'live';
-        updateSyncIndicators();
-      } catch (err) {
-        console.error('Delete employee error:', err);
-        syncStatus = 'error';
-        updateSyncIndicators();
-        showToast('Failed to delete employee.', 'error');
-      }
+      state.employees = state.employees.filter(e => e.id !== empId);
+      delete state.timesheets[empId];
+      persistLocalState();
+      render();
     }
 
     async function updateAdminPin(newPin) {
-      if (!currentUser) return;
-      syncStatus = 'saving';
-      updateSyncIndicators();
-      try {
-        state.adminPin = newPin;
-        await setDoc(settingsDocRef(), { companyName: state.companyName, adminPin: newPin }, { merge: true });
-        syncStatus = 'live';
-        updateSyncIndicators();
-        showToast('Admin PIN updated in cloud!');
-      } catch (err) {
-        console.error('Admin PIN update error:', err);
-        syncStatus = 'error';
-        updateSyncIndicators();
-        showToast('Failed to update Admin PIN.', 'error');
-      }
+      state.adminPin = newPin;
+      persistLocalState();
+      showToast('Admin PIN updated!');
     }
+
 
     // -------------------------------------------------------------------------
     // Toast & Modal Helpers
